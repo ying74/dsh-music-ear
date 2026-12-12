@@ -1,0 +1,9 @@
+node_modules/
+runtime/
+models/
+cache/
+vendor/
+*.zip
+setup.log
+.DS_Store
+Thumbs.db

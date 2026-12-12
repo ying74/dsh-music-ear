@@ -1,0 +1,3 @@
+- insert:
+    - id: dsh-music-ear
+      name: '@local/dsh-music-ear'

@@ -1,0 +1,48 @@
+{
+  "name": "@local/dsh-music-ear",
+  "version": "0.5.0",
+  "private": true,
+  "type": "module",
+  "description": "An ear in the composer bar: samples the microphone or shared system audio, reads the Windows/Android media session, captures Android playback, and analyzes music with ffmpeg or DSH Mobile — then assembles lyrics and a review brief (evidence, uncertainties, rubric) the agent can write from.",
+  "main": "index.js",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "scripts": {
+    "test": "node test/dsp.test.mjs && node test/lyrics.test.mjs && node test/review.test.mjs && node test/bridge.test.mjs && node test/android.test.mjs && node test/host.test.mjs && node test/client.test.mjs && node test/http.test.mjs"
+  },
+  "files": [
+    "index.js",
+    "dsp.js",
+    "smtc.js",
+    "bridge.js",
+    "lyrics.js",
+    "review.js",
+    "util.js",
+    "client.js",
+    "scripts/nowplaying.ps1",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "docs",
+    "icon.svg",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-conversation"
+      ]
+    }
+  }
+}

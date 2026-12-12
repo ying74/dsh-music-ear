@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "音乐之耳",
+    "description": "在输入框下方加一条收听栏，并给 agent 八个听音乐的工具：实时声学摘要（music_ear_listen）、系统媒体会话（music_ear_now）、文件/URL 完整分析（music_ear_analyze）、输入设备（music_ear_inputs）、Windows 麦克风录音（music_ear_record）、Android 系统内录（music_ear_android_capture）、歌词查询（music_ear_lyrics，LRCLIB/本地 lrc）、评价素材包（music_ear_review，事实+不确定性+rubric+禁止编造清单）。",
+    "detail": "docs/DETAIL.md"
+  }
+}
