@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Music ear",
-    "description": "Adds a listening bar under the composer and eight tools: live acoustic summaries (music_ear_listen), the system media session (music_ear_now), full file/URL analysis (music_ear_analyze), inputs (music_ear_inputs), Windows microphone capture (music_ear_record), Android AudioPlaybackCapture (music_ear_android_capture), lyrics lookup (music_ear_lyrics via LRCLIB or a local .lrc), and a review brief (music_ear_review: evidence, uncertainties, rubric, do-not-claim list).",
+    "description": "Adds a listening bar under the composer and eight tools: live acoustic summaries (music_ear_listen), the system media session (music_ear_now), full file/URL analysis (music_ear_analyze; ffmpeg on desktop, in-process MP3/FLAC/WAV decoding on Android), inputs (music_ear_inputs), Windows microphone capture (music_ear_record), Android AudioPlaybackCapture (music_ear_android_capture), lyrics lookup (music_ear_lyrics), and a review brief (music_ear_review).",
     "detail": "docs/DETAIL.md"
   }
 }

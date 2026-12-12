@@ -1,9 +1,9 @@
 {
   "name": "@local/dsh-music-ear",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "private": true,
   "type": "module",
-  "description": "An ear in the composer bar: samples the microphone or shared system audio, reads the Windows/Android media session, captures Android playback, and analyzes music with ffmpeg or DSH Mobile — then assembles lyrics and a review brief (evidence, uncertainties, rubric) the agent can write from.",
+  "description": "An ear in the composer bar: samples the microphone or shared system audio, reads the Windows/Android media session, captures Android playback, decodes files with ffmpeg or in-process MP3/FLAC/WAV decoders, and assembles lyrics plus a review brief the agent can write from.",
   "main": "index.js",
   "exports": {
     ".": "./index.js",
@@ -12,10 +12,11 @@
     "./icon": "./icon.svg"
   },
   "scripts": {
-    "test": "node test/dsp.test.mjs && node test/lyrics.test.mjs && node test/review.test.mjs && node test/bridge.test.mjs && node test/android.test.mjs && node test/host.test.mjs && node test/client.test.mjs && node test/http.test.mjs"
+    "test": "node test/dsp.test.mjs && node test/decoder.test.mjs && node test/lyrics.test.mjs && node test/review.test.mjs && node test/bridge.test.mjs && node test/android.test.mjs && node test/host.test.mjs && node test/client.test.mjs && node test/http.test.mjs"
   },
   "files": [
     "index.js",
+    "decoder.js",
     "dsp.js",
     "smtc.js",
     "bridge.js",
@@ -44,5 +45,9 @@
         "@deepseek-ai/dsh-client-ui-conversation"
       ]
     }
+  },
+  "dependencies": {
+    "@wasm-audio-decoders/flac": "^0.2.12",
+    "mpg123-decoder": "^1.0.3"
   }
 }

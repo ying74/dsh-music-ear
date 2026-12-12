@@ -20,6 +20,7 @@ import { execFile, spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { basename, extname } from 'node:path'
 import { analyzeInput, describeAnalysis, frameFeatures, summarizeFrames } from './dsp.js'
+import { decodeAudioFile } from './decoder.js'
 import { createNowPlaying } from './smtc.js'
 import { describeLyrics, fetchLyrics } from './lyrics.js'
 import { buildReviewPacket, renderReviewPacket } from './review.js'
@@ -514,6 +515,53 @@ export function apply(ctx, config = {}) {
   const capture = createCapture(conf)
   const analysis = { active: 0 }
 
+  function isFfmpegMissing(error) {
+    const message = String(error?.message ?? error)
+    return /找不到 ffmpeg/.test(message) || (/ffmpeg|ffprobe/.test(message) && /ENOENT/.test(message))
+  }
+
+  /** Decode with the in-process decoders, then run the same DSP as a file. */
+  async function analyzeWithDecoder(input, options = {}) {
+    const decoded = await decodeAudioFile(input)
+    const startSeconds = Math.max(0, finite(options.startSeconds, 0))
+    const wanted = Math.max(1, finite(options.seconds, 180))
+    const totalFrames = decoded.pcm.length / 2
+    const startFrame = Math.min(totalFrames, Math.floor(startSeconds * decoded.sampleRate))
+    const endFrame = Math.min(totalFrames, startFrame + Math.floor(wanted * decoded.sampleRate))
+    const pcm = decoded.pcm.subarray(startFrame * 2, endFrame * 2)
+    const { frames, frameRate, fineOnset, fineOnsetRate } = frameFeatures(pcm, {
+      sampleRate: decoded.sampleRate,
+      channels: 1,
+    })
+    const summary = summarizeFrames(frames, { frameRate, fineOnset, fineOnsetRate })
+    return {
+      source: 'file',
+      input,
+      name: basename(input),
+      startSeconds: round(startFrame / decoded.sampleRate, 1),
+      analyzedSeconds: round((endFrame - startFrame) / decoded.sampleRate, 1),
+      media: {
+        durationSeconds: round(decoded.durationSeconds, 1),
+        formatName: decoded.formatName,
+        formatLongName: decoded.formatName,
+        codec: decoded.codec,
+        sampleRate: decoded.sampleRate,
+        channels: decoded.sourceChannels,
+      },
+      decoder: 'js',
+      ...summary,
+    }
+  }
+
+  async function analyzeSmart(input, options = {}) {
+    try {
+      return await analyzeInput(input, options)
+    } catch (error) {
+      if (!isFfmpegMissing(error)) throw error
+      return analyzeWithDecoder(input, options)
+    }
+  }
+
   const push = (raw) => {
     const frame = normalizeFrame(raw)
     if (frame === undefined) return
@@ -728,7 +776,7 @@ export function apply(ctx, config = {}) {
   registerTool({
     name: 'music_ear_analyze',
     description:
-      'Analyze an audio or video file (or an http(s) URL) directly with ffmpeg: duration, tags, loudness, tempo, key, timbre, low/mid/high balance, energy curve, coarse sections and a text spectrogram. Use it when the user points at a song file or asks how a specific track sounds; no microphone or browser capture is involved. Needs ffmpeg on PATH (music_ear_android_capture does not). Decoding stops at `seconds` (default 180, max configured).',
+      'Analyze an audio or video file (or an http(s) URL) directly with ffmpeg: duration, tags, loudness, tempo, key, timbre, low/mid/high balance, energy curve, coarse sections and a text spectrogram. Use it when the user points at a song file or asks how a specific track sounds; no microphone or browser capture is involved. Uses ffmpeg when available; without ffmpeg (Android), mp3/flac/wav are decoded in-process. Decoding stops at `seconds` (default 180, max configured).',
     parameters: {
       type: 'object',
       additionalProperties: false,
@@ -748,7 +796,17 @@ export function apply(ctx, config = {}) {
     output: {
       schema: { type: 'object', additionalProperties: true },
       render(_args, value) {
-        return [{ type: 'text', text: describeAnalysis(value) }]
+        const text = describeAnalysis(value)
+        return [
+          {
+            type: 'text',
+            text:
+              value?.decoder === 'js'
+                ? `${text}
+（本次用内置 JS 解码：mp3/flac/wav；m4a/aac/加密格式需转格式或桌面 ffmpeg）`
+                : text,
+          },
+        ]
       },
     },
     async execute(args) {
@@ -769,23 +827,14 @@ export function apply(ctx, config = {}) {
       }
       analysis.active += 1
       try {
-        try {
-          return toJson(
-            await analyzeInput(input, {
-              ffmpegPath: conf.ffmpegPath,
-              ffprobePath: conf.ffprobePath,
-              startSeconds,
-              seconds,
-            }),
-          )
-        } catch (error) {
-          if (android && /ffmpeg|ffprobe/.test(String(error?.message ?? ''))) {
-            throw new Error(
-              'Android 原生引擎里通常没有 ffmpeg：系统内录用 music_ear_android_capture（不需要 ffmpeg）；分析本地文件需要 ffmpeg（切 Linux 容器模式或装扩展）。',
-            )
-          }
-          throw error
-        }
+        return toJson(
+          await analyzeSmart(input, {
+            ffmpegPath: conf.ffmpegPath,
+            ffprobePath: conf.ffprobePath,
+            startSeconds,
+            seconds,
+          }),
+        )
       } finally {
         analysis.active -= 1
       }
@@ -807,7 +856,8 @@ export function apply(ctx, config = {}) {
             `Android 内录：${cap.available ? '已开启（每次仍需系统弹窗授权）' : '未开启'}`,
             `授权状态：${cap.permissionPending ? '已拿到，可以直接开始' : '未拿到，调用 music_ear_android_capture 会拉起系统弹窗'}`,
             `录屏占用：${cap.recording ? '正在录屏（一次授权只能起一个投影）' : '没有在录'}`,
-            `ffmpeg：${value.ffmpegAvailable ? '可用' : '找不到（不影响内录，只影响 music_ear_analyze 分析文件）'}`,
+            `ffmpeg：${value.ffmpegAvailable ? '可用' : '找不到（不影响内录；文件分析会用内置解码）'}`,
+            `内置解码：mp3 / flac / wav（m4a/aac/加密格式不支持）`,
             `浏览器采集：麦克风 ${value.browser?.mic ? '可用' : '不可用'}，标签页/系统内录 ${value.browser?.systemAudio ? '可用' : '不可用'}`,
           ]
           if (cap.available !== true) {
@@ -818,7 +868,7 @@ export function apply(ctx, config = {}) {
           return [{ type: 'text', text: lines.join('\n') }]
         }
         const lines = [
-          `ffmpeg：${value.ffmpegPath}（${value.ffmpegAvailable ? '可用' : '找不到'}）`,
+          `ffmpeg：${value.ffmpegPath}（${value.ffmpegAvailable ? '可用' : '找不到；mp3/flac/wav 会用内置解码'}）`,
           `浏览器采集：麦克风 ${value.browser?.mic ? '可用' : '不可用'}，标签页/系统内录 ${value.browser?.systemAudio ? '可用' : '不可用'}`,
           `浏览器当前：${value.ear.recording ? `正在采集（${value.ear.source}）` : '没在采集'}`,
         ]
@@ -850,6 +900,7 @@ export function apply(ctx, config = {}) {
               ? normalizeAndroidMedia(media.payload)
               : { available: false, reason: media.status === 403 ? 'capability-disabled' : `http-${media.status}` },
           ffmpegAvailable: ffmpeg.error === null || ffmpeg.error === undefined,
+          jsDecoder: { mp3: true, flac: true, wav: true, m4a: false },
           browser: state.caps,
           ear: earSnapshot(),
         })
@@ -867,6 +918,7 @@ export function apply(ctx, config = {}) {
         platform: process.platform,
         ffmpegPath: conf.ffmpegPath,
         ffmpegAvailable: ffmpeg.error === null || ffmpeg.error === undefined,
+        jsDecoder: { mp3: true, flac: true, wav: true, m4a: false },
         devices,
         devicesError:
           devicesInfo.available === true
@@ -1057,7 +1109,7 @@ export function apply(ctx, config = {}) {
         if (analysis.active >= 2) throw new Error('已经有两段音频在分析了，等它们跑完再试。')
         analysis.active += 1
         try {
-          summary = await analyzeInput(path, {
+          summary = await analyzeSmart(path, {
             ffmpegPath: conf.ffmpegPath,
             ffprobePath: conf.ffprobePath,
             seconds,

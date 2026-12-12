@@ -4,7 +4,7 @@
 
 1. **输入框下方的收听栏** —— 点「听」用麦克风，点「内录」共享一个标签页的声音（桌面 Chrome/Edge），本地算出这一段的结构特征，agent 用 `music_ear_listen` 读。
 2. **Windows 媒体会话（SMTC）** —— 不碰音频，直接读系统「正在播放」：曲名、歌手、专辑、进度、播放状态、来源 App。戴耳机也照样知道在放什么，agent 用 `music_ear_now` 读。
-3. **直接分析音频文件** —— 用 ffmpeg 解码本地文件或 http(s) 地址，算响度、速度、调性、音色、能量走向、粗略段落和文字频谱，agent 用 `music_ear_analyze` 读。这是「让 AI 真正听一首歌」最可靠的一条：不需要浏览器开着，也不需要恰好正在播放。
+3. **直接分析音频文件** —— 用 ffmpeg（桌面）或内置 MP3/FLAC/WAV 解码（手机）读取本地文件或 http(s) 地址，算响度、速度、调性、音色、能量走向、粗略段落和文字频谱，agent 用 `music_ear_analyze` 读。这是「让 AI 真正听一首歌」最可靠的一条：不需要浏览器开着，也不需要恰好正在播放。
 
 4. **手机系统内录（Android / DSH Mobile）** —— 通过开源 App [DSH Mobile](https://github.com/Soodok/Deepseek-Harness-Local-Android) 的能力桥，用 Android 的 AudioPlaybackCapture 录下别的 App 正在放的声音（包括耳机里的），再用同一套 DSP 分析。每次内录需要用户在系统弹窗点一次授权，agent 用 `music_ear_android_capture` 读。
 
@@ -25,7 +25,7 @@
 
 装完在「设置 → 插件」里应能看到「音乐之耳」，输入框下方出现收听栏。
 
-> 依赖：`music_ear_analyze` / `music_ear_record` 需要 PATH 里有 `ffmpeg` 和 `ffprobe`；没有的话在 profile patch 里给这行加 `config.ffmpegPath` / `config.ffprobePath` 指到 exe。收听栏、`music_ear_now` 和 Android 内录不需要 ffmpeg。
+> 依赖：桌面 `music_ear_analyze` / `music_ear_record` 用 PATH 里的 `ffmpeg` / `ffprobe`（不在 PATH 就用 config 指定）。手机上即使没有 ffmpeg，`.mp3/.flac/.wav` 也能用插件内置解码分析整首文件；两个 WASM 依赖会随插件自动安装。收听栏、`music_ear_now`、Android 内录不需要 ffmpeg。
 
 ## 手机（Android / DSH Mobile）
 
@@ -75,7 +75,7 @@
 |---|---|---|
 | `music_ear_listen(windowSeconds)` | 收听栏最近采到的声音摘要 | 用户先点「听/内录」 |
 | `music_ear_now()` | Windows 媒体会话：曲目/歌手/进度/App | 无 |
-| `music_ear_analyze(path, seconds?, startSeconds?)` | 解码文件/URL 并做完整分析 | ffmpeg + ffprobe |
+| `music_ear_analyze(path, seconds?, startSeconds?)` | 解码文件/URL 并做完整分析；手机无 ffmpeg 时用内置 MP3/FLAC/WAV 解码 | ffmpeg（桌面）或内置解码 |
 | `music_ear_inputs()` | 列麦克风、ffmpeg 是否可用、浏览器采集能力 | ffmpeg（列设备时） |
 | `music_ear_record(seconds?, device?)` | Host 侧录麦克风再分析（Windows） | ffmpeg + 麦克风 |
 | `music_ear_android_capture(seconds?, waitSeconds?)` | Android 系统内录（AudioPlaybackCapture）并分析；每次系统弹窗授权 | DSH Mobile + Android 10+ |
@@ -100,7 +100,19 @@
 4. `music_ear_review useLastCapture=true`：用刚才那段 + 歌词出素材包。
 5. 让 agent 写评价。
 
-手机端限制：一次内录最长 120 秒（每次都要授权），所以手机评价是「基于一段（或几段）的听感」，不是整首结构；要整首请用桌面文件分析，或等 App 支持持续内录（Phase 2）。
+手机端限制：一次内录最长 120 秒（每次都要授权），所以「内录评价」是基于一段的听感。要整首，可以分析手机里的 `.mp3/.flac/.wav` 文件（0.6.0 起内置解码，见下）；`.m4a/.aac` 和视频仍需桌面 ffmpeg 或先转格式。
+
+### 手机整首文件（0.6.0，内置解码）
+
+没有 ffmpeg 时，`music_ear_analyze` / `music_ear_review path=...` 会自动用插件内置解码：
+
+- **MP3**：mpg123 WASM
+- **FLAC**：libFLAC WASM
+- **WAV**：纯 JS（8/16/24/32-bit PCM 与 32-bit float）
+
+两个 WASM 依赖（`mpg123-decoder`、`@wasm-audio-decoders/flac`）在装插件时由 pnpm 自动拉取，不需要系统 ffmpeg。
+
+**不支持**：`.m4a/.aac/.ogg/.opus`、视频文件、QQ 音乐加密的 `.mflac/.mgg`。这些请转成 mp3/flac/wav，或用桌面 ffmpeg。整首解码到内存后按 `seconds` 截取分析，3–5 分钟的歌通常几秒；超长文件建议分段。
 
 ## 配置
 
@@ -152,7 +164,7 @@
 
 - 采集只在点「听/内录」后开始，停止立即释放；帧只在内存里，不落盘。
 - 发到 Host 的只有统计量（响度/频谱/音级等），不是音频。
-- 文件分析只读取指定文件；URL 由 ffmpeg 直接拉流。
+- 文件分析只读取指定文件；URL 由 ffmpeg 直接拉流（手机内置解码只处理本地 mp3/flac/wav）。
 - SMTC 只读元数据（曲名/歌手/进度），不碰音频。
 - 麦克风录制是显式工具调用，默认最长 30 秒。
 - Android 内录由系统弹窗逐次授权；录到的是 App 私有目录里的裸 PCM，分析后默认删除。
@@ -164,4 +176,5 @@
 - `music_ear_now` 在 Windows 走 SMTC、在 DSH Mobile 走 Android 媒体会话；其他平台会明确说不可用。
 - 速度/调性都是估算：短样本、无鼓点、和弦密集时置信度会很低，看 `confidence` 别硬信。
 - 不做「听歌识曲」（不认陌生音频），曲目身份来自媒体会话或文件标签。
+- 手机内置解码只覆盖 mp3/flac/wav；m4a/aac/ogg/opus/视频和加密格式需要先转码。
 - 麦克风路径在 DSH 位于前台、外放时才有意义；戴耳机时它听不到音乐。
